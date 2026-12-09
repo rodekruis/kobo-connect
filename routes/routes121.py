@@ -10,6 +10,7 @@ import pandas as pd
 from datetime import datetime, timedelta
 from fastapi.responses import JSONResponse
 from utils.utilsKobo import (
+    KoboAttachmentError,
     clean_kobo_data,
     get_attachment_dict,
     required_headers_kobo,
@@ -55,7 +56,11 @@ async def kobo_to_121(
         kobotoken = request.headers["kobotoken"]
     if "koboasset" in request.headers.keys():
         koboasset = request.headers["koboasset"]
-    attachments = get_attachment_dict(kobo_data, kobotoken, koboasset)
+    try:
+        attachments = get_attachment_dict(kobo_data, kobotoken, koboasset)
+    except KoboAttachmentError as error:
+        logger.error("Failed: %s", error, extra=extra_logs)
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
     if "programid" in request.headers.keys():
         programid = request.headers["programid"]
@@ -184,7 +189,11 @@ async def kobo_update_121(
         kobotoken = request.headers["kobotoken"]
     if "koboasset" in request.headers.keys():
         koboasset = request.headers["koboasset"]
-    attachments = get_attachment_dict(kobo_data, kobotoken, koboasset)
+    try:
+        attachments = get_attachment_dict(kobo_data, kobotoken, koboasset)
+    except KoboAttachmentError as error:
+        logger.error("Failed: %s", error, extra=extra_logs)
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
     if "programid" in request.headers.keys():
         programid = request.headers["programid"]
