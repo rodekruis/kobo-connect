@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from clients.espo_api_client import http_build_query
 from main import app
 from routes import routesEspo
+from utils import utilsKobo
 
 client = TestClient(app)
 
@@ -349,6 +350,135 @@ def test_attachment_requires_kobotoken(espo, cosmos):
     assert response.status_code == 400
     assert "'kobotoken' needs to be specified" in response.json()["detail"]
     assert espo.calls == []
+
+
+def test_submission_without_attachments_does_not_call_kobo_api(monkeypatch):
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("Unexpected Kobo request without attachments")
+
+    monkeypatch.setattr(utilsKobo.requests, "get", unexpected_request)
+
+    assert utilsKobo.get_attachment_dict(
+        {"_id": 123, "_attachments": []}, "kobo-token", "asset-id"
+    ) == {}
+
+
+def test_incomplete_attachment_metadata_is_polled_until_available(monkeypatch):
+    metadata = {
+        "filename": "photo.jpg",
+        "download_url": "https://kobo.test/photo.jpg",
+        "mimetype": "image/jpeg",
+    }
+    responses = iter(
+        [
+            {"_attachments": []},
+            {"_attachments": [metadata]},
+        ]
+    )
+    requests_made: list[str] = []
+
+    class FakeResponse:
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    def fake_request(url, **kwargs):
+        requests_made.append(url)
+        return FakeResponse(next(responses))
+
+    monkeypatch.setattr(utilsKobo.requests, "get", fake_request)
+    monkeypatch.setattr(utilsKobo.time, "sleep", lambda _: None)
+
+    attachments = utilsKobo.get_attachment_dict(
+        {"_id": 123, "_attachments": [{"filename": "photo.jpg"}]},
+        "kobo-token",
+        "asset-id",
+    )
+
+    assert attachments == {
+        "photo.jpg": {
+            "url": "https://kobo.test/photo.jpg",
+            "mimetype": "image/jpeg",
+        }
+    }
+    assert len(requests_made) == 2
+
+
+def test_missing_attachment_metadata_raises_after_deadline(monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"_attachments": []}
+
+    monkeypatch.setattr(utilsKobo, "ATTACHMENT_TIMEOUT", 0)
+    monkeypatch.setattr(
+        utilsKobo.requests, "get", lambda *args, **kwargs: FakeResponse()
+    )
+
+    with pytest.raises(
+        utilsKobo.KoboAttachmentError,
+        match="Kobo attachment metadata is not available",
+    ):
+        utilsKobo.get_attachment_dict(
+            {"_id": 123, "_attachments": [{"filename": "photo.jpg"}]},
+            "kobo-token",
+            "asset-id",
+        )
+
+
+def test_small_kobo_attachment_is_returned(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        content = b"small"
+
+    monkeypatch.setattr(
+        utilsKobo.requests, "get", lambda *args, **kwargs: FakeResponse()
+    )
+
+    assert utilsKobo.get_kobo_attachment(
+        "https://kobo.test/photo.jpg", "kobo-token"
+    ) == b"small"
+
+
+def test_unavailable_attachment_metadata_marks_submission_failed(
+    espo, cosmos, monkeypatch
+):
+    def unavailable_metadata(*args, **kwargs):
+        raise utilsKobo.KoboAttachmentError(
+            "Kobo attachment metadata is not available"
+        )
+
+    monkeypatch.setattr(
+        routesEspo, "get_attachment_dict", unavailable_metadata
+    )
+    submission = make_submission(
+        photo="photo.jpg",
+        _attachments=[{"filename": "photo.jpg"}],
+    )
+
+    response = post(
+        submission,
+        {
+            "photo": "Contact.photo",
+            "kobotoken": "kobo-token",
+            "koboasset": "asset-id",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Kobo attachment metadata is not available"
+    }
+    assert cosmos == [
+        ("failed", "Kobo attachment metadata is not available")
+    ]
 
 
 def test_espo_error_marks_submission_failed(espo, cosmos):

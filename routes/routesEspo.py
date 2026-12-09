@@ -348,7 +348,10 @@ async def kobo_to_espocrm(
 
     # Get attachment URLs
     logger.info("Getting attachment urls", extra=extra_logs)
-    attachments = get_attachment_dict(kobo_data, kobotoken, koboasset)
+    try:
+        attachments = get_attachment_dict(kobo_data, kobotoken, koboasset)
+    except KoboAttachmentError as error:
+        return fail_response(submission, str(error), extra_logs)
     logger.info(
         f"Successfully retrieved urls of {len(attachments)} attachments",
         extra=extra_logs,
