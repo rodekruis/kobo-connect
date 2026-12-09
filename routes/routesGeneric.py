@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, Depends, HTTPException
 from fastapi.responses import JSONResponse
 import base64
+from utils.logger import logger
 from utils.utilsKobo import (
     KoboAttachmentError,
     clean_kobo_data,
@@ -18,7 +19,11 @@ async def kobo_to_generic(request: Request):
 
     kobo_data = await request.json()
     kobo_data = clean_kobo_data(kobo_data)
-    attachments = get_attachment_dict(kobo_data)
+    try:
+        attachments = get_attachment_dict(kobo_data)
+    except KoboAttachmentError as error:
+        logger.error("Failed: %s", error)
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
     # Create API payload body
     payload = {}

@@ -16,6 +16,9 @@ Integrations:
 
 API Specification: https://kobo-connect.azurewebsites.net/docs
 
+If a submission lists attachments but their metadata is invalid or unavailable,
+the forwarding endpoints return an error instead of sending incomplete data.
+
 ## Run locally
 
 ```

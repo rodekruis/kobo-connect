@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
 from utils.cosmos import add_submission, update_submission_status
 from utils.utilsKobo import (
+    KoboAttachmentError,
     clean_kobo_data,
     get_attachment_dict,
     get_kobo_attachment,
@@ -133,6 +134,11 @@ async def kobo_to_bitrix24(
                 file_bytes = response.content
                 print(f"BYTES: {len(file_bytes)}", flush=True)
                 kobo_value = [filename, base64.b64encode(file_bytes).decode("utf-8")]
+            except KoboAttachmentError as error:
+                error_message = str(error)
+                logger.error("Failed: %s", error_message, extra=extra_logs)
+                update_submission_status(submission, "failed", error_message)
+                raise HTTPException(status_code=502, detail=error_message) from error
             except Exception as e:
                 print(f"ATTACHMENT ERROR: {e}", flush=True)
                 continue
