@@ -60,12 +60,14 @@ To update a pre-existing record instead of creating a new one:
 1. Add a question of type `calculate` called `updaterecordby` in the Kobo form, which will contain the value of the field you will use to identify the record.
 2. Add a header with name `updaterecordby` and as value `Entity.field`, where `Entity` is the EspoCRM entity name and `field` is the field used to identify the record. Example: `Contact.phoneNumber`.
 
+The value must match exactly one record (exact match, not partial); if zero or multiple records match, the submission fails.
+
 #### Skip specific submissions
 
 To avoid sending specific submissions to EspoCRM:
 
 1. Add a question called `skipconnect` in the Kobo form.
-2. Whenever its value is `1` (based on some condition), the submission will not be sent to EspoCRM.
+2. Whenever its value is `1` (based on some condition), the submission will not be sent to EspoCRM and is recorded as `skipped`.
 
 #### Link to related records
 
@@ -84,6 +86,8 @@ If the related entity name is different from the link name - shame on you! - you
 Example headers:
 - `pcode`: `Entity.AdminLevel1.adminLevel1Link.pcode`
 - `programCode`: `Entity.Program.programLink.programCode`
+
+The lookup value must match exactly one record of the related entity. If the lookup fails (e.g. the related entity does not exist or the API user has no read-access) or does not return exactly one record, the submission fails.
 
 #### Datetime values
 

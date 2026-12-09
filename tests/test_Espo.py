@@ -178,7 +178,7 @@ def test_updates_existing_record_matched_by_updaterecordby(espo, cosmos):
             {
                 "where": [
                     {
-                        "type": "contains",
+                        "type": "equals",
                         "attribute": "phoneNumber",
                         "value": "+31612345678",
                     }
@@ -205,7 +205,7 @@ def test_update_fails_when_record_to_update_is_not_unique(espo, cosmos, matches)
     assert cosmos[0][0] == "failed"
 
 
-def test_skipconnect_skips_submission(espo, cosmos):
+def test_skipconnect_skips_submission_and_marks_it_skipped(espo, cosmos):
     submission = make_submission(skipconnect="1", status="visited")
 
     response = post(submission, {"status": "Contact.status"})
@@ -213,7 +213,7 @@ def test_skipconnect_skips_submission(espo, cosmos):
     assert response.status_code == 200
     assert response.json() == {"message": "Skipping submission"}
     assert espo.calls == []
-    assert cosmos == []
+    assert cosmos == [("skipped", None)]
 
 
 def test_already_processed_submission_is_not_sent_again(espo, cosmos, monkeypatch):
@@ -272,14 +272,21 @@ def test_related_lookup_fails_when_match_is_not_unique(espo, cosmos):
     assert cosmos[0][0] == "failed"
 
 
-def test_related_field_is_dropped_when_related_entity_does_not_exist(espo, cosmos):
+@pytest.mark.parametrize("status_code", [401, 404, 500])
+def test_related_lookup_error_marks_submission_failed(espo, cosmos, status_code):
+    espo.responses[("GET", "District")] = HTTPException(
+        status_code=status_code, detail="error"
+    )
     submission = make_submission(district="Kampala", status="visited")
     mapping = {"district": "Contact.district.name", "status": "Contact.status"}
 
     response = post(submission, mapping)
 
-    assert response.status_code == 200
-    assert espo.calls[-1] == ("POST", "Contact", {"status": "visited"})
+    error = "Failed to look up related entity 'District' in EspoCRM"
+    assert response.status_code == 400
+    assert response.json() == {"detail": error}
+    assert [call[0] for call in espo.calls] == ["GET"]
+    assert cosmos == [("failed", error)]
 
 
 def test_uploads_attachment_and_links_it_to_record(espo, cosmos, monkeypatch):

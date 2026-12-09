@@ -35,7 +35,6 @@ class RelatedEntityResult(NamedTuple):
     """Result of a related entity lookup in EspoCRM."""
 
     record_id: str | None
-    entity_name: str | None
     error: str | None
 
 
@@ -195,8 +194,7 @@ def resolve_related_entity(
 
     Returns a RelatedEntityResult:
     - On success: record_id is set, error is None.
-    - Entity not found: entity_name is None, error describes the failure.
-    - Ambiguous match (!= 1 record): entity_name is set, error describes the ambiguity.
+    - Lookup failed (any EspoCRM error) or no unique match: error describes the failure.
     """
     params = {
         "where": [
@@ -204,7 +202,6 @@ def resolve_related_entity(
         ]
     }
 
-    # Try the entity name as-is
     response = espo_request(
         client, "GET", related_entity, params=params, logs=extra_logs
     )
@@ -212,22 +209,18 @@ def resolve_related_entity(
     if response is None:
         return RelatedEntityResult(
             record_id=None,
-            entity_name=None,
-            error=f"Related entity '{related_entity}' does not exist in EspoCRM",
+            error=f"Failed to look up related entity '{related_entity}' in EspoCRM",
         )
 
     records = response["list"]
     if len(records) != 1:
         return RelatedEntityResult(
             record_id=None,
-            entity_name=related_entity,
             error=f"Found {len(records)} records of entity {related_entity} "
             f"with field {related_entity_field} equal to {kobo_value}: record must be unique",
         )
 
-    return RelatedEntityResult(
-        record_id=records[0]["id"], entity_name=related_entity, error=None
-    )
+    return RelatedEntityResult(record_id=records[0]["id"], error=None)
 
 
 def upload_attachment(
@@ -344,6 +337,8 @@ async def kobo_to_espocrm(
     # Check if submission should be skipped
     if kobo_data.get("skipconnect") == "1":
         logger.info("Skipping submission", extra=extra_logs)
+        # Mark as handled so a resend isn't rejected as "still being processed"
+        update_submission_status(submission, "skipped")
         return JSONResponse(status_code=200, content={"message": "Skipping submission"})
 
     # Initialize EspoCRM client
@@ -406,9 +401,6 @@ async def kobo_to_espocrm(
                 extra_logs,
             )
             if result.error:
-                if result.entity_name is None:
-                    # Entity doesn't exist at all — skip this field
-                    continue
                 return fail_response(submission, result.error, extra_logs)
             kobo_value = result.record_id
             target_field = parsed.linked_field + "Id"
@@ -468,7 +460,7 @@ async def kobo_to_espocrm(
             search_params = {
                 "where": [
                     {
-                        "type": "contains",
+                        "type": "equals",
                         "attribute": update_record_payload[entity_name]["field"],
                         "value": update_record_payload[entity_name]["value"],
                     }
