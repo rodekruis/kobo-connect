@@ -31,7 +31,6 @@ dependencies = [
   "pypdf>=6.14.2",
   "python-docx",
   "python-dotenv",
-  "python-jose",
   "regex",
   "requests",
   "tiktoken",
