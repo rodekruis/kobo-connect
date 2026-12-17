@@ -123,6 +123,14 @@ async def kobo_to_bitrix24(
                 print(f"FILENAME: {filename}", flush=True)
                 attachment_dict = get_attachment_dict(kobo_data)
                 print(f"ATTACHMENT DICT KEYS: {list(attachment_dict.keys())}", flush=True)
+                # Kobo stores files under a cleaned-up name (e.g. spaces become
+                # underscores), but the answer keeps the original name. Kobo
+                # records that original name in "media_file_basename", so use it
+                # to find the stored name.
+                for att in kobo_data.get("_attachments") or []:
+                    if att.get("media_file_basename") == filename:
+                        filename = att["filename"].split("/")[-1]
+                        break
                 if filename not in attachment_dict:
                     print(f"ATTACHMENT NOT FOUND: {filename}", flush=True)
                     continue
